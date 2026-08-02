@@ -1,0 +1,11 @@
+.git*
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+tests/
+local.settings.json
+local.settings.example.json
+deploy.sh
+README.md
+scripts/
