@@ -1,0 +1,20 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "python",
+    "MONITOR_SCHEDULE": "0 * * * * *",
+    "STATE_CONTAINER": "website-monitor",
+    "DISCORD_APPLICATION_ID": "REPLACE_ME",
+    "DISCORD_PUBLIC_KEY": "REPLACE_ME",
+    "DISCORD_BOT_TOKEN": "REPLACE_ME",
+    "PROBE_TIMEOUT_SECONDS": "8",
+    "DNS_TIMEOUT_SECONDS": "4",
+    "DNS_FAILURE_THRESHOLD": "3",
+    "DNS_EDGE_CONFIRMATIONS": "3",
+    "MAX_BODY_BYTES": "5242880",
+    "MONITOR_CONCURRENCY": "10",
+    "MAX_MONITORS_PER_RUN": "200",
+    "MAX_WATCHES_PER_CHANNEL": "25"
+  }
+}
