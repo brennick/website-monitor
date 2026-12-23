@@ -60,7 +60,9 @@ def is_due(subscription: dict[str, Any], now: datetime | None = None) -> bool:
         return True
     current = now or datetime.now(timezone.utc)
     interval = max(1, int(subscription.get("interval_minutes", 1)))
-    return checked + timedelta(minutes=interval) <= current
+    # The timer fires at the start of each minute, but the time is saved when a check
+    # ends. Without rounding down, a 1-minute watch would miss every other run.
+    return checked.replace(second=0, microsecond=0) + timedelta(minutes=interval) <= current
 
 
 def stabilize_dns_observation(
@@ -293,8 +295,12 @@ async def _process_subscription(
                         data["observation"] = comparison
                         data["last_changed_at"] = utc_now()
 
+            seen_before = data.get("contract_addresses_seen")
             announce = resolve_contract_alert(data, current, alerts["enabled"])
             if announce:
+                # Mark the addresses as seen only after Discord accepts the alert.
+                seen_after = data["contract_addresses_seen"]
+                data["contract_addresses_seen"] = seen_before
                 await send_channel_message(
                     data["channel_id"],
                     [contract_alert_embed(data["url"], announce, links)],
@@ -305,6 +311,7 @@ async def _process_subscription(
                     mention=alerts["mention"],
                     report_filename="contract_addresses.json",
                 )
+                data["contract_addresses_seen"] = seen_after
                 data["last_contract_alert_at"] = utc_now()
 
             data["last_checked_at"] = utc_now()
@@ -324,7 +331,11 @@ async def run_due_monitors() -> None:
     limit = max(1, int(os.environ.get("MAX_MONITORS_PER_RUN", "200")))
     async with SubscriptionStore(connection_string, container_name) as store:
         all_subscriptions = await store.list_all()
-        due = [item for item in all_subscriptions if is_due(item.data)][:limit]
+        # Oldest first, so no watch is left out for good when there are too many.
+        due = sorted(
+            (item for item in all_subscriptions if is_due(item.data)),
+            key=lambda item: item.data.get("last_checked_at") or "",
+        )[:limit]
         semaphore = asyncio.Semaphore(concurrency)
         await asyncio.gather(
             *(_process_subscription(store, item, semaphore) for item in due),
