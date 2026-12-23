@@ -56,7 +56,7 @@ The script creates the Azure resources, uploads the code and registers the comma
 
 People choose which URLs this server fetches, so it must not become a way into its own network. The address is checked at the moment a socket is created, for every connection and every redirect. Anything that is not a public address is refused, including the cloud metadata address and Azure's own platform address.
 
-I first did this check in a DNS resolver, which was not enough. aiohttp skips the resolver when the URL already holds an address, so `http://127.0.0.1/` and `http://2130706433/` got through. [tests/test_network.py](tests/test_network.py) covers these.
+Checking DNS results alone would miss URLs that already hold an address, like `http://127.0.0.1/` or `http://2130706433/`, because aiohttp doesn't look those up. [tests/test_network.py](tests/test_network.py) covers these.
 
 ## Limits
 
