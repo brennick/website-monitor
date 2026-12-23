@@ -4,8 +4,12 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 tests/
+docs/
 local.settings.json
+.env
+.env.example
 local.settings.example.json
 deploy.sh
 README.md
+LICENSE
 scripts/

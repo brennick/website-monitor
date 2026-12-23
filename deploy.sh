@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Settings can be exported in the shell or kept in .env, which git ignores.
+if [[ -f .env ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  source ./.env
+  set +a
+fi
+
 : "${DISCORD_APPLICATION_ID:?Set DISCORD_APPLICATION_ID from the Discord developer portal}"
 : "${DISCORD_PUBLIC_KEY:?Set DISCORD_PUBLIC_KEY from the Discord developer portal}"
 : "${DISCORD_BOT_TOKEN:?Set DISCORD_BOT_TOKEN from the Discord developer portal}"
@@ -12,7 +20,7 @@ SUBSCRIPTION_ID="$(az account show --query id --output tsv)"
 SUFFIX="$(printf '%s' "${SUBSCRIPTION_ID}:${RESOURCE_GROUP}" | shasum -a 256 | cut -c1-8)"
 STORAGE_ACCOUNT="${STORAGE_ACCOUNT:-webmon${SUFFIX}}"
 FUNCTION_APP="${FUNCTION_APP:-website-monitor-${SUFFIX}}"
-PACKAGE_DIR="$(mktemp -d -t website-monitor)"
+PACKAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/website-monitor.XXXXXX")"
 PACKAGE="${PACKAGE_DIR}/function.zip"
 
 cleanup() {
