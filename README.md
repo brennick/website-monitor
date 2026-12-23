@@ -43,7 +43,7 @@ Alerts are strictly for addresses that are *new to that watch*. The first check 
 
 The public `/api/interactions` HTTP function validates Discord's Ed25519 signature before handling a command. Each channel-and-URL subscription is a separate private JSON blob, so commands and the timer can update different subscriptions concurrently. A one-minute timer checks every due subscription with bounded concurrency. It only advances the stored baseline after Discord accepts the notification, so a temporary Discord failure does not lose a change.
 
-HTTP connections and redirects use a resolver that rejects loopback, private, link-local, reserved, and other non-public IP addresses. TLS connections are pinned to a validated public address. This is required because accepting arbitrary URLs without those checks would turn the bot into an internal-network/metadata probe.
+Every HTTP connection, including each redirect, is refused unless the address it is about to use is public, whether that address came from DNS or was written in the URL. TLS connections are pinned to a validated public address. This is required because accepting arbitrary URLs without those checks would turn the bot into an internal-network/metadata probe.
 
 ## 1. Create the Discord application
 

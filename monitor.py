@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import hashlib
 import ipaddress
 import json
@@ -118,6 +119,12 @@ EXPLORER_URL_PATTERN = re.compile(r"https?://[^\s\"'<>\\)]+")
 MAX_ALERT_ADDRESSES = 10
 CONTRACT_ALERT_MENTIONS = ("everyone", "here", "none")
 
+# Every public IPv6 address is in this block. Loopback, link-local and multicast are
+# outside it, and so are most prefixes that can wrap a private IPv4 address.
+IPV6_GLOBAL_UNICAST = ipaddress.ip_network("2000::/3")
+# Looks public, but inside Azure it is the host's own service endpoint.
+AZURE_PLATFORM_ADDRESS = ipaddress.ip_address("168.63.129.16")
+
 
 def default_contract_alert_hosts() -> set[str]:
     """Hosts with contract alerts on by default, from CONTRACT_ALERT_DEFAULT_HOSTS."""
@@ -197,9 +204,32 @@ def normalize_url(raw_url: str) -> str:
 
 def is_public_address(value: str) -> bool:
     try:
-        return ipaddress.ip_address(value).is_global
+        address = ipaddress.ip_address(value)
     except ValueError:
         return False
+    if address.version == 6:
+        if address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
+        elif address not in IPV6_GLOBAL_UNICAST or address.sixtofour is not None:
+            return False
+    return (
+        address.is_global
+        and not address.is_multicast
+        and address != AZURE_PLATFORM_ADDRESS
+    )
+
+
+def public_socket(addr_info: tuple[Any, ...]) -> socket.socket:
+    """Create a socket for aiohttp, but only if it will connect to a public address.
+
+    aiohttp calls this for every connection it opens, with the address it is about to
+    use. A custom resolver cannot do this job because aiohttp skips the resolver when
+    the URL already holds an address, as in http://127.0.0.1/ or http://2130706433/.
+    """
+    family, kind, protocol, _, address = addr_info
+    if not is_public_address(address[0]):
+        raise PermissionError(errno.EACCES, "target is not a public network address")
+    return socket.socket(family, kind, protocol)
 
 
 async def resolve_public_addresses(hostname: str, port: int) -> list[str]:
@@ -216,24 +246,6 @@ async def resolve_public_addresses(hostname: str, port: int) -> list[str]:
     if not all(is_public_address(address) for address in addresses):
         raise PermissionError("target resolves to a non-public network address")
     return addresses
-
-
-class PublicNetworkResolver(aiohttp.abc.AbstractResolver):
-    """Resolve hosts for aiohttp while rejecting private and special-use networks."""
-
-    def __init__(self) -> None:
-        self._resolver = aiohttp.resolver.DefaultResolver()
-
-    async def resolve(
-        self, host: str, port: int = 0, family: socket.AddressFamily = socket.AF_INET
-    ) -> list[dict[str, Any]]:
-        results = await self._resolver.resolve(host, port, family)
-        if not results or not all(is_public_address(result["host"]) for result in results):
-            raise OSError("target resolves to a non-public network address")
-        return results
-
-    async def close(self) -> None:
-        await self._resolver.close()
 
 
 def normalized_headers(headers: aiohttp.typedefs.LooseHeaders) -> dict[str, str]:
@@ -350,7 +362,7 @@ async def check_http(url: str, detect_contracts: bool = False) -> dict[str, Any]
     max_body_bytes = int(os.environ.get("MAX_BODY_BYTES", str(5 * 1024 * 1024)))
     max_redirects = int(os.environ.get("MAX_REDIRECTS", "5"))
     timeout = aiohttp.ClientTimeout(total=timeout_seconds)
-    connector = aiohttp.TCPConnector(resolver=PublicNetworkResolver(), use_dns_cache=False)
+    connector = aiohttp.TCPConnector(socket_factory=public_socket, use_dns_cache=False)
     headers = {
         "Accept": "*/*",
         "Accept-Encoding": "gzip, deflate",
