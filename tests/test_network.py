@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import errno
 import socket
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp import web
 
@@ -160,6 +161,26 @@ class PrivateNetworkTests(unittest.IsolatedAsyncioTestCase):
         with answers("1.1.1.1", "127.0.0.1"):
             result = await monitor.check_tls("site.example", self.port)
         self.assertEqual(result["error"], "PermissionError", result)
+
+
+class CertificateCheckTests(unittest.IsolatedAsyncioTestCase):
+    async def test_next_address_is_tried_when_the_first_has_no_route(self):
+        tried = []
+
+        async def open_connection(address, *args, **kwargs):
+            tried.append(address)
+            if ":" in address:
+                raise OSError(errno.ENETUNREACH, "Network is unreachable")
+            return Mock(), Mock(wait_closed=AsyncMock())
+
+        with (
+            answers("2606:4700::1", "93.184.215.14"),
+            patch("asyncio.open_connection", open_connection),
+            patch("monitor.certificate_details", return_value={}),
+        ):
+            result = await monitor.check_tls("site.example")
+        self.assertEqual(result, {"valid": True})
+        self.assertEqual(tried, ["2606:4700::1", "93.184.215.14"])
 
 
 if __name__ == "__main__":

@@ -503,15 +503,19 @@ async def check_tls(hostname: str, port: int = 443) -> dict[str, Any]:
     writer: asyncio.StreamWriter | None = None
     try:
         addresses = await resolve_public_addresses(hostname, port)
-        _, writer = await asyncio.wait_for(
-            asyncio.open_connection(
-                addresses[0],
-                port,
-                ssl=context,
-                server_hostname=hostname,
-            ),
-            timeout=float(os.environ.get("PROBE_TIMEOUT_SECONDS", "8")),
-        )
+        async with asyncio.timeout(float(os.environ.get("PROBE_TIMEOUT_SECONDS", "8"))):
+            for index, address in enumerate(addresses):
+                try:
+                    _, writer = await asyncio.open_connection(
+                        address, port, ssl=context, server_hostname=hostname
+                    )
+                    break
+                except ssl.SSLError:
+                    raise
+                except OSError:
+                    # Often an IPv6 address on a host that only has IPv4.
+                    if index == len(addresses) - 1:
+                        raise
         return {"valid": True, **certificate_details(writer.get_extra_info("ssl_object"))}
     except Exception as exc:
         return {"valid": False, "error": type(exc).__name__, "detail": str(exc)[:160]}
