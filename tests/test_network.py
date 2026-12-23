@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import errno
+import gzip
 import socket
+import tracemalloc
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -100,7 +102,10 @@ class PrivateNetworkTests(unittest.IsolatedAsyncioTestCase):
     async def assert_blocked(self, url):
         result = await monitor.check_http(url)
         self.assertFalse(result["reachable"], result)
-        self.assertIn("not a public network address", result["detail"])
+        # aiohttp itself refuses short and decimal forms such as 127.1.
+        self.assertRegex(
+            result["detail"], "not a public network address|not a canonical IPv4 address"
+        )
 
     async def test_server_is_reachable_without_the_check(self):
         with patch("monitor.is_public_address", return_value=True):
@@ -161,6 +166,33 @@ class PrivateNetworkTests(unittest.IsolatedAsyncioTestCase):
         with answers("1.1.1.1", "127.0.0.1"):
             result = await monitor.check_tls("site.example", self.port)
         self.assertEqual(result["error"], "PermissionError", result)
+
+
+class PageSizeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_small_download_that_expands_a_lot_does_not_fill_memory(self):
+        megabyte = 1024 * 1024
+        page = gzip.compress(bytes(200 * megabyte))
+
+        async def handle(request):
+            return web.Response(body=page, headers={"Content-Encoding": "gzip"})
+
+        app = web.Application()
+        app.router.add_get("/", handle)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        self.addAsyncCleanup(runner.cleanup)
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        with patch("monitor.is_public_address", return_value=True):
+            result = await monitor.check_http(f"http://127.0.0.1:{port}/")
+        _, peak = tracemalloc.get_traced_memory()
+        self.assertEqual(result["body_bytes_sampled"], 5 * megabyte, result)
+        self.assertTrue(result["body_truncated"])
+        self.assertLess(peak, 50 * megabyte)
 
 
 class CertificateCheckTests(unittest.IsolatedAsyncioTestCase):

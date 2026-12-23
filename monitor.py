@@ -224,7 +224,7 @@ def public_socket(addr_info: tuple[Any, ...]) -> socket.socket:
 
     aiohttp calls this for every connection it opens, with the address it is about to
     use. A custom resolver cannot do this job because aiohttp skips the resolver when
-    the URL already holds an address, as in http://127.0.0.1/ or http://2130706433/.
+    the URL already holds an address, as in http://127.0.0.1/.
     """
     family, kind, protocol, _, address = addr_info
     if not is_public_address(address[0]):
